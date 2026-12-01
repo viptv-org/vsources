@@ -80,3 +80,7 @@ struct_field_names = "allow"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.test]
+debug = "line-tables-only"
+incremental = false
