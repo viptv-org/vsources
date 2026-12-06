@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Enabled-provider repairs — 2026-12-06
+
+- VidZee now queries the live player's server roster (`peak`, `dcloud`,
+  `v6:English`, `v4:English`, `tik`) instead of the retired `ipcloud` and
+  `v4:English`-only list, and ships the embedding `Origin` that Peak requires.
+  Provider embeds use the current `/embed/…` route rather than the removed
+  `/v2/embed/…` path.
+- PlayIMDb accepts the API's renamed `data.cast_urls` mirror list as well as
+  `data.stream_urls`; live Inception and Breaking Bad lookups return cards
+  again.
+- VidFast declares movies only, matching its movie-only media fallback and
+  keeping series rounds from spending a slot on a route that cannot deliver.
+
 ### Fast English-dub anime — 2026-09-29
 
 - Added native AniWaves and EchoVideo source extraction, with strict media

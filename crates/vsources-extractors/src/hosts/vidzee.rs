@@ -181,10 +181,7 @@ impl Extractor for VidZee {
 
             // The height probe is best-effort and only runs for HLS.
             let resolution = if format == Format::Hls {
-                let mut headers = BTreeMap::new();
-                if let Some(user_agent) = site_user_agent {
-                    headers.insert("User-Agent".to_string(), user_agent.to_string());
-                }
+                let headers = probe_headers(site_user_agent);
                 guess_height_from_playlist(ctx, &stream_url, &headers).await
             } else {
                 None
@@ -262,7 +259,10 @@ async fn current_streams(ctx: &ResolveCtx<'_>, parsed: &ParsedEmbed) -> Vec<Stre
         (Some(season), Some(episode)) => format!("tv/{id}/{season}/{episode}"),
         _ => format!("movie/{id}"),
     };
-    let jobs = ["v4:English", "ipcloud", "dcloud", "tik"]
+    // The live player lists Peak, Dcloud, Tik and the English lanes. The
+    // retired `ipcloud` server and the old `v4:`-only default no longer
+    // resolve; Peak is the player's default and needs the embedding Origin.
+    let jobs = ["peak", "dcloud", "v6:English", "v4:English", "tik"]
         .into_iter()
         .map(|server| {
             let path = &path;
@@ -293,8 +293,9 @@ async fn current_streams(ctx: &ResolveCtx<'_>, parsed: &ParsedEmbed) -> Vec<Stre
                         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
                         .collect();
                 }
-                // Browser playback supplies its embedding Referer implicitly.
-                // Native players need it explicitly when the API omits it.
+                // Browser playback supplies the embedding Referer and
+                // Origin implicitly; native players need both explicitly
+                // when the API omits them (Peak gates on the Origin).
                 if !stream
                     .meta
                     .request_headers
@@ -305,6 +306,17 @@ async fn current_streams(ctx: &ResolveCtx<'_>, parsed: &ParsedEmbed) -> Vec<Stre
                         .meta
                         .request_headers
                         .insert("Referer".into(), "https://player.vidzee.wtf/".into());
+                }
+                if !stream
+                    .meta
+                    .request_headers
+                    .keys()
+                    .any(|k| k.eq_ignore_ascii_case("origin"))
+                {
+                    stream
+                        .meta
+                        .request_headers
+                        .insert("Origin".into(), "https://player.vidzee.wtf".into());
                 }
                 Some(stream)
             }
@@ -372,6 +384,24 @@ fn server_user_agent(server: &Value) -> Option<&str> {
     server
         .get("headers")
         .and_then(|headers| str_field(headers, "User-Agent"))
+}
+
+/// The embedding headers native players and the height probe must send.
+fn probe_headers(user_agent: Option<&str>) -> BTreeMap<String, String> {
+    let mut headers = BTreeMap::from([
+        (
+            "Referer".to_string(),
+            "https://player.vidzee.wtf/".to_string(),
+        ),
+        (
+            "Origin".to_string(),
+            "https://player.vidzee.wtf".to_string(),
+        ),
+    ]);
+    if let Some(user_agent) = user_agent {
+        headers.insert("User-Agent".to_string(), user_agent.to_string());
+    }
+    headers
 }
 
 /// Decrypt the base64 API-key response — ports `decryptApiKey`:
@@ -839,7 +869,7 @@ mod tests {
     async fn current_api_resolves_without_the_removed_key_route() -> Result<(), ExtractorError> {
         let fetcher = ScriptedFetcher::default().page("/streams/movie/27205", r#"{"url":"https://cdn.example/master.m3u8","language":"English","headers":{"Referer":"https://origin.example/"}}"#);
         let ctx = ctx_for(&fetcher, None);
-        let embed = Url::parse("https://player.vidzee.wtf/v2/embed/movie/27205?sr=4")
+        let embed = Url::parse("https://player.vidzee.wtf/embed/movie/27205?sr=4")
             .unwrap_or_else(|e| panic!("URL: {e}"));
         let extractor = VidZee::new();
         let streams = extractor.extract(&ctx, &embed).await?;
@@ -853,6 +883,52 @@ mod tests {
                 .map(String::as_str),
             Some("https://origin.example/")
         );
+        assert_eq!(
+            streams[0]
+                .meta
+                .request_headers
+                .get("Origin")
+                .map(String::as_str),
+            Some("https://player.vidzee.wtf")
+        );
+        // The live player's server list, including its Origin-gated
+        // default (Peak) and the current English lane.
+        let servers: Vec<String> = fetcher
+            .requests()
+            .iter()
+            .filter(|r| r.url.path() == "/streams/movie/27205")
+            .filter_map(|r| {
+                r.url
+                    .query_pairs()
+                    .find(|(key, _)| key == "s")
+                    .map(|(_, value)| value.into_owned())
+            })
+            .collect();
+        assert!(servers.iter().any(|s| s == "peak"), "servers: {servers:?}");
+        assert!(
+            servers.iter().any(|s| s == "v6:English"),
+            "servers: {servers:?}"
+        );
+        assert!(
+            servers.iter().any(|s| s == "v4:English"),
+            "servers: {servers:?}"
+        );
+        // Every stream request carries the embedding Origin and Referer
+        // (Peak refuses without the Origin).
+        for request in fetcher
+            .requests()
+            .iter()
+            .filter(|r| r.url.path() == "/streams/movie/27205")
+        {
+            assert_eq!(
+                request.headers.get("Origin").map(String::as_str),
+                Some("https://player.vidzee.wtf")
+            );
+            assert_eq!(
+                request.headers.get("Referer").map(String::as_str),
+                Some("https://player.vidzee.wtf/")
+            );
+        }
         assert!(
             fetcher
                 .requests()

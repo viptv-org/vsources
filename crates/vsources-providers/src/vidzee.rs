@@ -5,8 +5,8 @@
 //!
 //! 1. Resolve the TMDB id — IMDb-keyed references map through the context
 //!    media or [`TmdbClient`] (`getTmdbId`); no name/year is needed.
-//! 2. Emit one embed per server: `/v2/embed/movie/{id}?sr={sr}` or
-//!    `/v2/embed/tv/{id}/{s}/{e}?sr={sr}`. The JS's `VIDZEE_SERVERS`
+//! 2. Emit one embed per server: `/embed/movie/{id}?sr={sr}` or
+//!    `/embed/tv/{id}/{s}/{e}?sr={sr}`. The JS's `VIDZEE_SERVERS`
 //!    table carries eight servers; only the English rows survive the
 //!    upstream filter (`countryCode === en || multi`) — Achilles (`sr=3`)
 //!    and Drag (`sr=5`) here. The full table stays in the port so a
@@ -162,11 +162,11 @@ impl Source for VidZee {
         {
             let raw = if is_tv {
                 format!(
-                    "{BASE_URL}/v2/embed/tv/{tmdb_id}/{season}/{episode}?sr={}",
+                    "{BASE_URL}/embed/tv/{tmdb_id}/{season}/{episode}?sr={}",
                     server.sr
                 )
             } else {
-                format!("{BASE_URL}/v2/embed/movie/{tmdb_id}?sr={}", server.sr)
+                format!("{BASE_URL}/embed/movie/{tmdb_id}?sr={}", server.sr)
             };
             let embed = embed_url(&raw)?;
             // No media fallback: the JS passes no `meta.vidking`, so the
@@ -489,8 +489,8 @@ mod tests {
         assert_eq!(
             embeds,
             vec![
-                "https://player.vidzee.wtf/v2/embed/movie/27205?sr=3",
-                "https://player.vidzee.wtf/v2/embed/movie/27205?sr=5",
+                "https://player.vidzee.wtf/embed/movie/27205?sr=3",
+                "https://player.vidzee.wtf/embed/movie/27205?sr=5",
             ]
         );
         assert_eq!(streams[0].label.as_deref(), Some("Achilles (US)"));
@@ -547,8 +547,8 @@ mod tests {
         assert_eq!(
             embeds,
             vec![
-                "https://player.vidzee.wtf/v2/embed/tv/1396/1/2?sr=3",
-                "https://player.vidzee.wtf/v2/embed/tv/1396/1/2?sr=5",
+                "https://player.vidzee.wtf/embed/tv/1396/1/2?sr=3",
+                "https://player.vidzee.wtf/embed/tv/1396/1/2?sr=5",
             ]
         );
         Ok(())

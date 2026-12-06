@@ -12,8 +12,9 @@
 //!    (series append `&season={s}&episode={e}`) with
 //!    `Origin`/`Referer: https://nextgencloudfabric.com` and a browser
 //!    `User-Agent` — the scraper's exact header set.
-//! 3. The answer must be `{status_code: 200, data: {stream_urls: [url…]}}`;
-//!    every other `status_code` (or a missing `data`) is an honest zero.
+//! 3. The answer must be `{status_code: 200, data: {stream_urls: [url…]}}`
+//!    or the current name `data.cast_urls`; every other `status_code`
+//!    (or a missing `data`) is an honest zero.
 //!    Each URL becomes one card with unknown quality and audio. The hotlink headers
 //!    (`Origin`/`Referer`/`User-Agent`) ride the stream.
 //! 4. The cards run through
@@ -157,7 +158,7 @@ impl Source for PlayImdb {
     }
 }
 
-/// The API response envelope — `{status_code, data: {stream_urls}}`.
+/// The API response envelope — `{status_code, data: {stream_urls|cast_urls}}`.
 #[derive(Deserialize)]
 struct ApiResponse {
     /// The API's own status gate; only `200` carries data.
@@ -175,6 +176,21 @@ struct ApiData {
     /// scraper emits them verbatim and the wrapper drops them).
     #[serde(rename = "stream_urls", default)]
     stream_urls: Option<Vec<String>>,
+    /// The mirror list's current name. The API moved `stream_urls` here
+    /// (measured 2026-11-25); both names stay accepted so a rotation back
+    /// cannot zero the provider.
+    #[serde(rename = "cast_urls", default)]
+    cast_urls: Option<Vec<String>>,
+}
+
+impl ApiData {
+    /// The non-empty mirror list under either of the API's field names.
+    fn urls(&self) -> Option<&[String]> {
+        self.stream_urls
+            .as_deref()
+            .filter(|urls| !urls.is_empty())
+            .or_else(|| self.cast_urls.as_deref().filter(|urls| !urls.is_empty()))
+    }
 }
 
 impl ApiResponse {
@@ -188,11 +204,7 @@ impl ApiResponse {
         {
             return None;
         }
-        self.data
-            .as_ref()?
-            .stream_urls
-            .as_deref()
-            .filter(|urls| !urls.is_empty())
+        self.data.as_ref()?.urls()
     }
 }
 
@@ -724,5 +736,28 @@ mod tests {
         }
         let denied: ApiResponse = serde_json::from_value(serde_json::json!({"status_code":"403","data":{"stream_urls":["https://cdn.example/master.m3u8"]}})).unwrap_or_else(|e| panic!("API response: {e}"));
         assert!(denied.stream_urls().is_none());
+    }
+
+    #[test]
+    fn accepts_the_moved_cast_urls_mirror_list() {
+        // The API renamed data.stream_urls to data.cast_urls (measured
+        // 2026-11-25 on Inception); both names must resolve.
+        for data in [
+            serde_json::json!({"cast_urls":["https://cdn.example/moved.m3u8"]}),
+            serde_json::json!({"stream_urls":["https://cdn.example/legacy.m3u8"]}),
+            serde_json::json!({
+                "stream_urls":[],
+                "cast_urls":["https://cdn.example/moved.m3u8"]
+            }),
+            serde_json::json!({
+                "stream_urls":["https://cdn.example/legacy.m3u8"],
+                "cast_urls":["https://cdn.example/moved.m3u8"]
+            }),
+        ] {
+            let payload: ApiResponse =
+                serde_json::from_value(serde_json::json!({"status_code":"200","data":data}))
+                    .unwrap_or_else(|e| panic!("API response: {e}"));
+            assert_eq!(payload.stream_urls().map(<[String]>::len), Some(1));
+        }
     }
 }
