@@ -67,7 +67,7 @@ impl VidFast {
             info: SourceInfo {
                 id: ID.to_string(),
                 label: LABEL.to_string(),
-                content_types: vec![MediaType::Movie, MediaType::Series],
+                content_types: vec![MediaType::Movie],
                 country_codes: vec![CountryCode::Multi],
                 base_url: Url::parse(BASE_URL).ok(),
                 priority: 0,
@@ -433,10 +433,7 @@ mod tests {
         let info = provider.info();
         assert_eq!(info.id, "vidfast");
         assert_eq!(info.label, "VidFast");
-        assert_eq!(
-            info.content_types,
-            vec![MediaType::Movie, MediaType::Series]
-        );
+        assert_eq!(info.content_types, vec![MediaType::Movie]);
         assert_eq!(info.country_codes, vec![CountryCode::Multi]);
         assert_eq!(
             info.base_url.as_ref().map(Url::as_str),
